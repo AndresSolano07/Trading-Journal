@@ -36,14 +36,23 @@ svg{width:100%;height:auto;margin-top:8px}pre{max-height:140px;overflow:auto;fon
 <script type="text/plain" id="gs">// Tu Google Sheet > Extensiones > Apps Script
 const TOKEN = 'CAMBIA-ESTA-CLAVE';
 const TABS = {
-  t: ['Operaciones', ['id','acc','date','s','p','note']],
+  t: ['Operaciones', ['id','acc','date','s','p','note','img']],
   a: ['Cuentas', ['id','name','start','goal','goalY','max']]
 };
 function tab(k) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName(TABS[k][0]);
   if (!sh) { sh = ss.insertSheet(TABS[k][0]); sh.appendRow(TABS[k][1]); }
+  if (sh.getLastColumn() < TABS[k][1].length) sh.getRange(1, 1, 1, TABS[k][1].length).setValues([TABS[k][1]]);
   return sh;
+}
+function folder() {
+  const it = DriveApp.getFoldersByName('Imagenes Trading Calendar');
+  return it.hasNext() ? it.next() : DriveApp.createFolder('Imagenes Trading Calendar');
+}
+// Solo devuelve imagenes que esten registradas en tu hoja
+function known(id) {
+  return !!id && tab('t').getDataRange().getDisplayValues().some(r => r[6] === id);
 }
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -56,10 +65,24 @@ function doPost(e) {
         .map(r => Object.fromEntries(TABS[k][1].map((c, i) => [c, r[i]])));
       return out({ ok: true, t: read('t'), a: read('a') });
     }
+    if (d.action === 'upload') {
+      const blob = Utilities.newBlob(Utilities.base64Decode(d.data), 'image/jpeg', 'trade-' + Date.now() + '.jpg');
+      return out({ ok: true, id: folder().createFile(blob).getId() });
+    }
+    if (d.action === 'image') {
+      if (!known(d.id)) throw new Error('imagen no encontrada');
+      return out({ ok: true, data: Utilities.base64Encode(DriveApp.getFileById(d.id).getBlob().getBytes()) });
+    }
     const sh = tab(d.k);
     const ids = sh.getDataRange().getDisplayValues().slice(1).map(r => r[0]);
     const n = ids.indexOf(String(d.row.id));
-    if (d.action === 'del') { if (n >= 0) sh.deleteRow(n + 2); }
+    if (d.action === 'del') {
+      if (n >= 0) {
+        const img = d.k === 't' ? sh.getRange(n + 2, 7).getDisplayValue() : '';
+        sh.deleteRow(n + 2);
+        if (img) DriveApp.getFileById(img).setTrashed(true);
+      }
+    }
     else {
       const cols = TABS[d.k][1];
       sh.getRange(n >= 0 ? n + 2 : sh.getLastRow() + 1, 1, 1, cols.length)
@@ -147,7 +170,10 @@ function ana(){
  <div class="card">Curva de capital<svg viewBox="0 0 320 110"><polyline fill="none" stroke="var(--ac)" stroke-width="3" points="${p.map((v,i)=>i/(p.length-1||1)*320+','+(105-(v-lo)/(hi-lo||1)*100)).join(' ')}"/></svg></div>
  <div class="card">Por activo${syms.map(s=>row(esc(s),t.filter(x=>(x.s||'Sin activo')===s),'')).join('')}</div>`}
 
-function help(){return `<div class="card"><b>Conecta tu Google Sheet</b><ol>
+function help(){return `<div class="card"><b>Antes de conectar</b><p>Te conectas una sola vez en cada dispositivo. Tendrás que pegar de nuevo tu URL y tu clave si usas otro celular, computadora o navegador, si borras los datos del navegador o si entras en modo incógnito. No hace falta repetir los pasos de Apps Script.</p>
+<p>En iPhone, agrega la app a la pantalla de inicio (Compartir &gt; Agregar a inicio) y conéctate desde ese icono.</p>
+<p>Tus operaciones se guardan en tu propia hoja. Si no conectas ninguna, quedan solo en este dispositivo y se pierden si borras sus datos.</p>
+<p>No compartas tu URL ni tu clave: con ellas se puede ver y cambiar tu registro.</p></div><div class="card"><b>Conecta tu Google Sheet</b><ol>
 <li>En una computadora, crea una hoja nueva en sheets.google.com.</li><li>Abre Extensiones &gt; Apps Script, borra lo que haya y pega este código:<pre>${esc($('gs').textContent)}</pre><button class="main" data-act="copy">Copiar código</button></li>
 <li>Cambia CAMBIA-ESTA-CLAVE por una clave larga que solo tú sepas. Guarda.</li><li>Toca Implementar &gt; Nueva implementación &gt; tipo Aplicación web. Ejecutar como: Yo. Quién tiene acceso: Cualquier usuario.</li>
 <li>Autoriza el permiso. Si Google avisa que la app no está verificada, entra en Configuración avanzada y continúa: es tu propio script.</li><li>Copia la URL que termina en /exec y pégala abajo junto con tu clave.</li></ol>
@@ -161,18 +187,22 @@ function render(){
  $('view').innerHTML={cal:calView,goals,ana,help}[tab]();
 }
 const show=h=>{$('box').innerHTML=h;if(!$('dlg').open)$('dlg').showModal()};
-function dayBox(k){show(`<b>${k}</b>${T(k).map(t=>`<div class="row card"><span>${esc(t.s||'Trade')} <small>${esc(t.note)}</small></span><b class="${cl(num(t.p))}">${usd(num(t.p))}</b><button data-del="${esc(t.id)}" data-k="${k}" aria-label="Eliminar">✕</button></div>`).join('')}
-<input id="s" placeholder="Activo (ej. XAUUSD)" list="l"><datalist id="l"><option>XAUUSD<option>USTEC<option>US30</datalist><input id="m" inputmode="decimal" placeholder="Monto $"><input id="n" placeholder="Nota (opcional)">
+function dayBox(k){show(`<b>${k}</b>${T(k).map(t=>`<div class="row card"><span>${esc(t.s||'Trade')} <small>${esc(t.note)}</small>${t.img?` <button data-img="${esc(t.img)}">Ver imagen</button>`:''}</span><b class="${cl(num(t.p))}">${usd(num(t.p))}</b><button data-del="${esc(t.id)}" data-k="${k}" aria-label="Eliminar">✕</button></div>`).join('')}
+<input id="s" placeholder="Activo (ej. XAUUSD)" list="l"><datalist id="l"><option>XAUUSD<option>USTEC<option>US30</datalist><input id="m" inputmode="decimal" placeholder="Monto $"><input id="n" placeholder="Nota (opcional)">${cfg.url?'<p class="mut">Imagen (opcional)</p><input id="f" type="file" accept="image/*">':'<p class="mut">Conecta tu Google Sheet para agregar imágenes.</p>'}<p id="msg" role="status"></p>
 <div class="two"><button class="main" data-add="1" data-k="${k}">Ganancia</button><button class="main" data-add="-1" data-k="${k}" style="background:var(--dn)!important">Pérdida</button></div>`)}
 function accBox(a){const f=(id,l,v)=>`<small>${l}</small><input id="${id}" value="${esc(v)}">`;
  show(f('name','Nombre de la cuenta',a.name)+f('start','Capital inicial $',a.start)+f('goal','Meta mensual $',a.goal)+f('goalY','Meta anual $',a.goalY)+f('max','Pérdida máxima diaria %',a.max)+`<button class="main" data-save="${esc(a.id)}">Guardar cuenta</button>`)}
-document.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+const shrink=async file=>{const i=await createImageBitmap(file),s=Math.min(1,1400/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.82).split(',')[1]};
+document.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(b.id==='x')return $('dlg').close();
  if(d.tab){document.activeElement.blur();tab=d.tab}if(d.acc)aid=d.acc;if(d.view)view=d.view;
  if(d.month){view='mes';cur=new Date(cur.getFullYear(),+d.month,1)}
  if(d.nav){const n=+d.nav,y=cur.getFullYear(),m=cur.getMonth(),v=tab==='goals'?'mes':view;cur=v==='semana'?new Date(y,m,cur.getDate()+7*n):v==='año'?new Date(y+n,m,1):new Date(y,m+n,1)}
  if(d.day)return dayBox(d.day);
- if(d.add){const p=Math.abs(num($('m').value));if(!p)return;change('save','t',{id:uid(),acc:A().id,date:d.k,s:$('s').value.trim().toUpperCase(),p:String(p*+d.add),note:$('n').value});return dayBox(d.k)}
+ if(d.img){b.textContent='Cargando…';try{const r=await api({action:'image',id:d.img});const im=new Image();im.src='data:image/jpeg;base64,'+r.data;im.style.width='100%';im.alt='Imagen de la operación';b.replaceWith(im)}catch{b.textContent='No disponible aún, reintentar'}return}
+ if(d.add){const p=Math.abs(num($('m').value));if(!p)return;let img='';const file=$('f')?.files[0];
+  if(file){b.disabled=true;$('msg').textContent='Subiendo imagen…';try{img=(await api({action:'upload',data:await shrink(file)})).id}catch(err){b.disabled=false;$('msg').textContent='No se pudo subir la imagen: '+err.message+'. Quítala o intenta de nuevo.';return}}
+  change('save','t',{img,id:uid(),acc:A().id,date:d.k,s:$('s').value.trim().toUpperCase(),p:String(p*+d.add),note:$('n').value});return dayBox(d.k)}
  if(d.del){if(b.textContent!=='¿Borrar?'){b.textContent='¿Borrar?';return}change('del','t',{id:d.del});return dayBox(d.k)}
  if(d.save!==undefined){const row={id:d.save};for(const k of['name','start','goal','goalY','max'])row[k]=k==='name'?($(k).value.trim()||'Cuenta'):String(num($(k).value));aid=row.id;$('dlg').close();return change('save','a',row)}
  if(d.act==='cfg')return accBox(A());
