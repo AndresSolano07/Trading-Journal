@@ -1,0 +1,191 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Trading Calendar</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap');
+:root{--bg:#000;--card:#111827;--ink:#fff;--mut:#9ca3af;--line:#243049;--up:#3ddc84;--dn:#ef4444;--ac:#3ddc84;--hero:#111827;--tab:#14261d;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0 auto;max-width:500px;padding:14px 14px calc(90px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:14px/1.5 Sora,system-ui,sans-serif}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:10px}button{cursor:pointer}
+.on,.main{background:var(--ac)!important;border-color:var(--ac)!important;color:var(--bg)!important;font-weight:600}
+.chips,.row{display:flex;gap:6px;justify-content:space-between;align-items:center}.chips{justify-content:flex-start;overflow-x:auto;margin:8px 0}.chips>*{flex:none}
+.hero{background:var(--hero);border:1px solid var(--line);border-radius:26px;padding:20px;margin:10px 0}.hero b{display:block;font-size:40px;font-weight:800;line-height:1.2}
+.bar{height:8px;background:var(--line);border-radius:8px;margin:12px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--up)}
+.card{background:var(--card);border-radius:18px;padding:14px;margin-top:10px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two .card b{display:block;font-size:19px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px;text-align:center}.cal button{padding:4px 0;min-height:56px;font-size:11px}.cal b{display:block;font-size:10px}
+.cal .g{background:color-mix(in srgb,var(--up) 25%,var(--card));border-color:var(--up)}.cal .r{background:color-mix(in srgb,var(--dn) 25%,var(--card));border-color:var(--dn)}
+.li{width:100%;display:flex;justify-content:space-between;margin-top:6px;text-align:left}.up{color:var(--up)}.dn{color:var(--dn)}small,.mut{color:var(--mut)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:6px;background:var(--card);padding:10px 6px calc(10px + env(safe-area-inset-bottom))}nav button{border:0;font-size:13px}
+#alert{background:var(--dn);color:var(--bg);border-radius:12px;padding:10px;font-weight:600}
+dialog{width:min(440px,94vw);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:22px}dialog input,dialog .main,.card input{width:100%;margin-top:8px}
+svg{width:100%;height:auto;margin-top:8px}pre{max-height:140px;overflow:auto;font-size:10px;background:var(--bg);padding:8px;border-radius:8px}li{margin-bottom:8px}[hidden]{display:none!important}
+
+:root[data-theme=light]{--bg:#f3f6f4;--card:#fff;--ink:#0d1b14;--mut:#5c6b63;--line:#d8e2dc;--up:#0a7a46;--dn:#c42b2b;--ac:#0a7a46;--hero:#fff;--tab:#dfeee5;color-scheme:light}
+.hero{color:var(--ink)!important}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);background:var(--tab);border-radius:14px;padding:4px;margin:8px 0}
+.tabs button{border:0;background:none;padding:12px 0;font-weight:800;color:var(--mut)}
+#view .row b{font-size:18px}
+@media(min-width:900px){body{max-width:1040px;padding-left:24px;padding-right:24px}
+.cols{display:grid;grid-template-columns:360px 1fr;gap:24px;align-items:start}
+.cal{margin-top:8px;gap:8px}.cal button{min-height:84px;font-size:13px}.cal b{font-size:14px}
+#view>.card,#view>.hero,#view>.two,#view>.row,#view>.main{max-width:720px;margin-left:auto;margin-right:auto}
+.two{grid-template-columns:repeat(4,1fr)}#view>.two{max-width:none}}
+</style></head><body>
+<div class="row"><b>Trading Calendar</b><small id="status" role="status" style="margin-left:auto"></small><button id="theme" aria-label="Cambiar tema claro u oscuro"></button></div>
+<div class="chips" id="accs"></div><div id="view"></div><nav id="nav"></nav>
+<dialog id="dlg"><div id="box"></div><button id="x" style="width:100%;margin-top:8px">Cerrar</button></dialog>
+<script type="text/plain" id="gs">// Tu Google Sheet > Extensiones > Apps Script
+const TOKEN = 'CAMBIA-ESTA-CLAVE';
+const TABS = {
+  t: ['Operaciones', ['id','acc','date','s','p','note']],
+  a: ['Cuentas', ['id','name','start','goal','goalY','max']]
+};
+function tab(k) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(TABS[k][0]);
+  if (!sh) { sh = ss.insertSheet(TABS[k][0]); sh.appendRow(TABS[k][1]); }
+  return sh;
+}
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    const d = JSON.parse(e.postData.contents);
+    if (TOKEN === 'CAMBIA-ESTA-CLAVE' || d.token !== TOKEN) throw new Error('clave incorrecta');
+    lock.waitLock(20000);
+    if (d.action === 'list') {
+      const read = k => tab(k).getDataRange().getDisplayValues().slice(1)
+        .map(r => Object.fromEntries(TABS[k][1].map((c, i) => [c, r[i]])));
+      return out({ ok: true, t: read('t'), a: read('a') });
+    }
+    const sh = tab(d.k);
+    const ids = sh.getDataRange().getDisplayValues().slice(1).map(r => r[0]);
+    const n = ids.indexOf(String(d.row.id));
+    if (d.action === 'del') { if (n >= 0) sh.deleteRow(n + 2); }
+    else {
+      const cols = TABS[d.k][1];
+      sh.getRange(n >= 0 ? n + 2 : sh.getLastRow() + 1, 1, 1, cols.length)
+        .setNumberFormat('@').setValues([cols.map(c => String(d.row[c] ?? ''))]);
+    }
+    return out({ ok: true });
+  } catch (err) {
+    return out({ ok: false, error: err.message });
+  } finally { lock.releaseLock(); }
+}
+const out = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+</script>
+<script>
+const $=i=>document.getElementById(i),M='Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ');
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},keep=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let db=load('tc',{a:[{id:'demo',name:'Demo',start:0,goal:1000,goalY:12000,max:3},{id:'real',name:'Real',start:0,goal:500,goalY:6000,max:3}],t:[]}),q=load('tcq',[]),cfg=load('tcc',{}),aid=db.a[0].id,tab='cal',view='mes',cur=new Date(),busy=false;
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num=v=>parseFloat(String(v).replace(',','.'))||0,sum=a=>a.reduce((s,t)=>s+num(t.p),0);
+const usd=n=>(n<0?'-':'+')+'$'+Math.abs(n).toFixed(2),cl=n=>n>0?'up':n<0?'dn':'';
+const A=()=>db.a.find(a=>a.id===aid)||db.a[0],T=(pre='')=>db.t.filter(t=>t.acc===A().id&&t.date.startsWith(pre)).sort((a,b)=>a.date.localeCompare(b.date));
+const mk=()=>iso(cur).slice(0,7),pct=(v,g)=>g>0?Math.max(0,Math.min(100,v/g*100)):0;
+
+function apply(op){const l=db[op.k];const i=l.findIndex(x=>x.id===op.row.id);if(op.action==='del'){if(i>=0)l.splice(i,1)}else if(i>=0)l[i]=op.row;else l.push(op.row)}
+function change(action,k,row){const op={action,k,row};apply(op);keep('tc',db);q.push(op);keep('tcq',q);render();sync()}
+async function api(b){const r=await fetch(cfg.url,{method:'POST',body:JSON.stringify({...b,token:cfg.token})});const j=await r.json();if(!j.ok)throw Error(j.error);return j}
+async function sync(){
+ if(!cfg.url){$('status').textContent='Solo en este dispositivo';return}
+ if(busy)return;busy=true;$('status').textContent='Sincronizando…';let ok=false;
+ try{
+  if(cfg.fresh){const s=await api({action:'list'});q=[];for(const k of['a','t'])for(const row of db[k])if(!s[k].some(x=>x.id===row.id))q.push({action:'save',k,row});keep('tcq',q);delete cfg.fresh;keep('tcc',cfg)}
+  while(q.length){await api(q[0]);q.shift();keep('tcq',q)}
+  const s=await api({action:'list'});
+  if(!q.length&&s.a.length){db={a:s.a,t:s.t};keep('tc',db);aid=A().id}
+  ok=true;$('status').textContent='Sincronizado';
+ }catch(e){$('status').textContent='Sin sincronizar: '+e.message}
+ busy=false;render();if(ok&&q.length)sync();
+}
+const card=(l,v,c='')=>`<div class="card"><small>${l}</small><b class="${c}">${v}</b></div>`;
+const row=(label,list,attr)=>`<button class="li" ${attr}><span>${label}<br><small>${list.length} trades</small></span><b class="${cl(sum(list))}">${list.length?usd(sum(list)):'—'}</b></button>`;
+const hero=(l,v,g,x='')=>`<div class="hero">${l}<b>${usd(v)}</b>${g>0?`<div class="bar"><i style="width:${pct(v,g)}%"></i></div>${Math.round(v/g*100)}% de la meta de $${g}`:''}${x}</div>`;
+
+function calView(){
+ const y=cur.getFullYear(),m=cur.getMonth(),a=A();let list,title,body;
+ if(view==='mes'){list=T(mk());title=M[m]+' '+y;
+  body='<div class="cal">'+[...'LMXJVSD'].map(d=>`<small>${d}</small>`).join('')+'<span></span>'.repeat((new Date(y,m,1).getDay()+6)%7);
+  for(let i=1;i<=new Date(y,m+1,0).getDate();i++){const k=iso(new Date(y,m,i)),d=list.filter(t=>t.date===k),p=sum(d);body+=`<button data-day="${k}" class="${p>0?'g':p<0?'r':''}">${i}<b>${d.length?Math.round(p):'·'}</b></button>`}body+='</div>'}
+ else if(view==='semana'){const s=new Date(y,m,cur.getDate()-(cur.getDay()+6)%7),days=[0,1,2,3,4,5,6].map(i=>new Date(s.getFullYear(),s.getMonth(),s.getDate()+i));
+  list=T().filter(t=>t.date>=iso(days[0])&&t.date<=iso(days[6]));title=`${s.getDate()} ${M[s.getMonth()].slice(0,3)} – ${days[6].getDate()} ${M[days[6].getMonth()].slice(0,3)}`;
+  body=days.map(d=>row(d.toLocaleDateString('es',{weekday:'short',day:'numeric'}),list.filter(t=>t.date===iso(d)),`data-day="${iso(d)}"`)).join('')}
+ else if(view==='año'){list=T(y+'-');title=y;body=M.map((n,i)=>row(n,T(`${y}-${String(i+1).padStart(2,'0')}`),`data-month="${i}"`)).join('')}
+ else{list=T();title='Todo el tiempo';body=[...new Set(list.map(t=>t.date.slice(0,7)))].reverse().map(k=>row(M[k.slice(5)-1]+' '+k.slice(0,4),T(k),'')).join('')}
+ const today=sum(T(iso(new Date()))),stop=num(a.start)*num(a.max)/100;
+ return `<div class="cols"><div><div class="tabs">${['semana','mes','año','todo'].map(v=>`<button data-view="${v}" class="${view===v?'on':''}">${v[0].toUpperCase()+v.slice(1)}</button>`).join('')}</div>
+ <div class="row"><button data-nav="-1">‹</button><b>${title}</b><button data-nav="1">›</button></div>
+ ${stop>0&&today<=-stop?`<p id="alert">Llegaste a tu pérdida máxima diaria (${esc(a.max)}%). No operes más hoy.</p>`:''}
+ ${hero('P&L del periodo',sum(list),view==='mes'?num(a.goal):view==='año'?num(a.goalY):0,`<br>Cuenta: $${(num(a.start)+sum(T())).toFixed(2)}`)}
+ <button class="main" data-day="${iso(new Date())}" style="width:100%;margin-top:10px">Agregar trade de hoy</button></div><div>${body}</div></div>`}
+
+function goals(){
+ const y=cur.getFullYear(),m=cur.getMonth(),a=A(),mes=T(mk()),year=T(y+'-'),days=new Date(y,m+1,0).getDate(),g=num(a.goal);
+ let acc=0;const now=iso(new Date()),pts=[0];for(let i=1;i<=days;i++){const k=iso(new Date(y,m,i));if(k>now)break;acc+=sum(mes.filter(t=>t.date===k));pts.push(acc)}
+ const hi=Math.max(g,...pts,1),lo=Math.min(0,...pts),Y=v=>135-(v-lo)/(hi-lo)*125,X=i=>i/days*320;
+ const bars=M.map((n,i)=>sum(T(`${y}-${String(i+1).padStart(2,'0')}`))),top=Math.max(g,...bars.map(Math.abs),1),by=v=>v/top*60;
+ const left=num(a.goalY)-sum(year),rest=y===new Date().getFullYear()?12-new Date().getMonth():12;
+ return `<div class="row"><button data-nav="-1">‹</button><b>${M[m]} ${y}</b><button data-nav="1">›</button></div>
+ ${hero('Meta mensual',sum(mes),g)}
+ <div class="card">Avance del mes<small> (la línea punteada es el ritmo ideal)</small><svg viewBox="0 0 320 145" role="img" aria-label="Avance del mes contra la meta">
+ <line x1="0" y1="${Y(0)}" x2="320" y2="${Y(0)}" stroke="var(--line)"/><line x1="0" y1="${Y(0)}" x2="320" y2="${Y(g)}" stroke="var(--mut)" stroke-dasharray="5"/>
+ <polyline fill="none" stroke="var(--ac)" stroke-width="3" points="${pts.map((v,i)=>X(i)+','+Y(v)).join(' ')}"/></svg></div>
+ ${hero('Meta anual '+y,sum(year),num(a.goalY))}
+ <div class="card">Mes a mes<small> (punteado: meta mensual)</small><svg viewBox="0 0 320 150" role="img" aria-label="Resultado de cada mes">
+ ${bars.map((v,i)=>`<rect x="${i*26.6+4}" y="${v>0?70-by(v):70}" width="18" height="${Math.abs(by(v))}" rx="4" fill="var(--${v<0?'dn':'up'})"/><text x="${i*26.6+13}" y="145" font-size="9" text-anchor="middle" fill="var(--mut)">${M[i][0]}</text>`).join('')}
+ <line x1="0" x2="320" y1="${70-by(g)}" y2="${70-by(g)}" stroke="var(--mut)" stroke-dasharray="5"/><line x1="0" x2="320" y1="70" y2="70" stroke="var(--line)"/></svg>
+ ${left>0?`Faltan $${left.toFixed(2)}: unos $${(left/rest).toFixed(2)} por mes.`:'Meta anual cumplida.'}</div>
+ <button class="main" data-act="cfg" style="width:100%;margin-top:10px">Cambiar metas</button>`}
+
+function ana(){
+ const t=T(),w=t.filter(x=>num(x.p)>0),l=t.filter(x=>num(x.p)<0),d=[...new Set(t.map(x=>x.date))].map(k=>sum(T(k)));
+ let e=0;const p=[0,...d.map(v=>e+=v)],hi=Math.max(...p,1),lo=Math.min(...p,0),syms=[...new Set(t.map(x=>x.s||'Sin activo'))];
+ return `<div class="two">${card('P&L total',usd(sum(t)),cl(sum(t)))}${card('Trades',t.length)}${card('Trades ganadores',t.length?(w.length/t.length*100).toFixed(1)+'%':'—')}${card('Días verdes',d.length?(d.filter(v=>v>0).length/d.length*100).toFixed(1)+'%':'—')}
+ ${card('Promedio ganador',w.length?usd(sum(w)/w.length):'—','up')}${card('Promedio perdedor',l.length?usd(sum(l)/l.length):'—','dn')}${card('Profit factor',l.length?(sum(w)/-sum(l)).toFixed(2):'—')}${card('Promedio por día',d.length?usd(sum(t)/d.length):'—')}
+ ${card('Mejor día',d.length?usd(Math.max(...d)):'—')}${card('Peor día',d.length?usd(Math.min(...d)):'—')}</div>
+ <div class="card">Curva de capital<svg viewBox="0 0 320 110"><polyline fill="none" stroke="var(--ac)" stroke-width="3" points="${p.map((v,i)=>i/(p.length-1||1)*320+','+(105-(v-lo)/(hi-lo||1)*100)).join(' ')}"/></svg></div>
+ <div class="card">Por activo${syms.map(s=>row(esc(s),t.filter(x=>(x.s||'Sin activo')===s),'')).join('')}</div>`}
+
+function help(){return `<div class="card"><b>Conecta tu Google Sheet</b><ol>
+<li>En una computadora, crea una hoja nueva en sheets.google.com.</li><li>Abre Extensiones &gt; Apps Script, borra lo que haya y pega este código:<pre>${esc($('gs').textContent)}</pre><button class="main" data-act="copy">Copiar código</button></li>
+<li>Cambia CAMBIA-ESTA-CLAVE por una clave larga que solo tú sepas. Guarda.</li><li>Toca Implementar &gt; Nueva implementación &gt; tipo Aplicación web. Ejecutar como: Yo. Quién tiene acceso: Cualquier usuario.</li>
+<li>Autoriza el permiso. Si Google avisa que la app no está verificada, entra en Configuración avanzada y continúa: es tu propio script.</li><li>Copia la URL que termina en /exec y pégala abajo junto con tu clave.</li></ol>
+<input id="url" placeholder="URL /exec" value="${esc(cfg.url)}"><input id="tok" type="password" placeholder="Tu clave" value="${esc(cfg.token)}"><button class="main" data-act="con" style="width:100%;margin-top:8px">Conectar</button></div>
+<div class="card"><b>Respaldo</b><p class="mut">Importa el texto de respaldo de tu versión anterior, o descarga el actual.</p><button data-act="imp">Importar</button> <button data-act="exp">Descargar respaldo</button></div>`}
+
+function render(){
+ $('accs').innerHTML=db.a.map(a=>`<button data-acc="${esc(a.id)}" class="${a.id===A().id?'on':''}">${esc(a.name)}</button>`).join('')+'<button data-act="new" aria-label="Nueva cuenta">＋</button><button data-act="cfg">Ajustes</button>';
+ $('nav').innerHTML=[['cal','Diario'],['goals','Metas'],['ana','Análisis'],['help','Conectar']].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${l}</button>`).join('');
+ if(tab==='help'&&$('url')&&$('view').contains(document.activeElement))return;
+ $('view').innerHTML={cal:calView,goals,ana,help}[tab]();
+}
+const show=h=>{$('box').innerHTML=h;if(!$('dlg').open)$('dlg').showModal()};
+function dayBox(k){show(`<b>${k}</b>${T(k).map(t=>`<div class="row card"><span>${esc(t.s||'Trade')} <small>${esc(t.note)}</small></span><b class="${cl(num(t.p))}">${usd(num(t.p))}</b><button data-del="${esc(t.id)}" data-k="${k}" aria-label="Eliminar">✕</button></div>`).join('')}
+<input id="s" placeholder="Activo (ej. XAUUSD)" list="l"><datalist id="l"><option>XAUUSD<option>USTEC<option>US30</datalist><input id="m" inputmode="decimal" placeholder="Monto $"><input id="n" placeholder="Nota (opcional)">
+<div class="two"><button class="main" data-add="1" data-k="${k}">Ganancia</button><button class="main" data-add="-1" data-k="${k}" style="background:var(--dn)!important">Pérdida</button></div>`)}
+function accBox(a){const f=(id,l,v)=>`<small>${l}</small><input id="${id}" value="${esc(v)}">`;
+ show(f('name','Nombre de la cuenta',a.name)+f('start','Capital inicial $',a.start)+f('goal','Meta mensual $',a.goal)+f('goalY','Meta anual $',a.goalY)+f('max','Pérdida máxima diaria %',a.max)+`<button class="main" data-save="${esc(a.id)}">Guardar cuenta</button>`)}
+document.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(b.id==='x')return $('dlg').close();
+ if(d.tab){document.activeElement.blur();tab=d.tab}if(d.acc)aid=d.acc;if(d.view)view=d.view;
+ if(d.month){view='mes';cur=new Date(cur.getFullYear(),+d.month,1)}
+ if(d.nav){const n=+d.nav,y=cur.getFullYear(),m=cur.getMonth(),v=tab==='goals'?'mes':view;cur=v==='semana'?new Date(y,m,cur.getDate()+7*n):v==='año'?new Date(y+n,m,1):new Date(y,m+n,1)}
+ if(d.day)return dayBox(d.day);
+ if(d.add){const p=Math.abs(num($('m').value));if(!p)return;change('save','t',{id:uid(),acc:A().id,date:d.k,s:$('s').value.trim().toUpperCase(),p:String(p*+d.add),note:$('n').value});return dayBox(d.k)}
+ if(d.del){if(b.textContent!=='¿Borrar?'){b.textContent='¿Borrar?';return}change('del','t',{id:d.del});return dayBox(d.k)}
+ if(d.save!==undefined){const row={id:d.save};for(const k of['name','start','goal','goalY','max'])row[k]=k==='name'?($(k).value.trim()||'Cuenta'):String(num($(k).value));aid=row.id;$('dlg').close();return change('save','a',row)}
+ if(d.act==='cfg')return accBox(A());
+ if(d.act==='new')return accBox({id:uid(),name:'',start:0,goal:1000,goalY:12000,max:3});
+ if(d.act==='copy'){navigator.clipboard?.writeText($('gs').textContent).then(()=>b.textContent='Código copiado');return}
+ if(d.act==='con'){cfg={url:$('url').value.trim(),token:$('tok').value,fresh:true};keep('tcc',cfg);sync();return}
+ if(d.act==='imp')return show('<b>Importar respaldo</b><input id="bk" placeholder="Pega el texto aquí"><button class="main" data-act="doimp">Importar datos</button>');
+ if(d.act==='doimp'){try{for(const a of JSON.parse($('bk').value)){const id='imp'+a.id;change('save','a',{id,name:a.name,start:a.start,goal:a.goal,goalY:a.goalY||a.goal*12,max:a.max||3});
+    for(const[date,l]of Object.entries(a.data))for(const t of l)change('save','t',{id:'imp'+t.id,acc:id,date,s:t.s||'',p:String(t.p),note:t.note||''})}$('dlg').close()}catch{b.textContent='Ese texto no es un respaldo válido'}return}
+ if(d.act==='exp'){const out=db.a.map(a=>{const data={};db.t.filter(t=>t.acc===a.id).forEach(t=>(data[t.date]??=[]).push({id:t.id,s:t.s,p:num(t.p),note:t.note}));return{...a,data}});
+  const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(out)]));l.download='respaldo.json';l.click();return}
+ render()};
+const theme=t=>{document.documentElement.dataset.theme=t;$('theme').innerHTML=t==='light'?'<svg viewBox="0 0 24 24" style="width:20px;height:20px;margin:0;display:block" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 14.500A8.500 8.5 0 0 1 9.500 4a8.500 8.5 0 1 0 10.500 10.500z"/></svg>':'<svg viewBox="0 0 24 24" style="width:20px;height:20px;margin:0;display:block" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.500 17.5L19 19M5 19l1.5-1.5M17.500 6.5L19 5"/></svg>'};
+theme(load('tct','dark'));
+$('theme').addEventListener('click',e=>{e.stopPropagation();const t=document.documentElement.dataset.theme==='light'?'dark':'light';theme(t);keep('tct',t)});
+addEventListener('online',sync);render();sync();
+</script></body></html>
